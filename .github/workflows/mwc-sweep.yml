@@ -7,8 +7,8 @@ on:
         description: 'PRNG schemes (comma-separated)'
         default: '14,15'
       shards:
-        description: 'number of shards'
-        default: '32'
+        description: 'number of shards (64 => ~4h/job, fits 350m timeout)'
+        default: '64'
       victims:
         description: 'victim file (b64) to use'
         default: 'victims14k.b64'
