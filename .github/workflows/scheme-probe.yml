@@ -1,0 +1,61 @@
+name: scheme-probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      schemes:
+        description: 'PRNG schemes (comma-separated)'
+        default: '0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15'
+      seeds:
+        description: 'seed range per scheme'
+        default: '20000000'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install deps
+      run: sudo apt-get update -qq && sudo apt-get install -y libsecp256k1-dev gcc
+    - name: Compile
+      run: gcc -O3 -o sweephit sweephit.c sha2.c sha3.c hmac.c pbkdf2.c ripemd160.c memzero.c -lsecp256k1 -lm
+    - name: Canary
+      run: |
+        base64 -d canary14.b64 > canary14.bin
+        ./sweephit 14 123456789 123456790 canary14.bin | tee canary_out.txt
+        grep -q "^HIT" canary_out.txt && echo "CANARY OK" || (echo "CANARY FAILED" && exit 1)
+    - name: Decode victims
+      run: base64 -d victims14k.b64 > victims.bin
+    - name: Range
+      id: range
+      run: |
+        TOTAL=20
+        END=${{ github.event.inputs.seeds }}
+        STEP=$(( (END + TOTAL - 1) / TOTAL ))
+        S=$(( ${{ matrix.shard }} * STEP ))
+        E=$((S + STEP - 1))
+        [ $E -gt $END ] && E=$END
+        echo "start=$S" >> $GITHUB_OUTPUT
+        echo "end=$E" >> $GITHUB_OUTPUT
+    - name: Probe
+      run: |
+        : > hits_probe_${{ matrix.shard }}.txt
+        for SC in ${SCHEMES//,/ }; do
+          ./sweephit $SC ${{ steps.range.outputs.start }} ${{ steps.range.outputs.end }} victims.bin 0 >> hits_probe_${{ matrix.shard }}.txt 2>/dev/null || true
+        done
+        wc -l hits_probe_${{ matrix.shard }}.txt
+        cat hits_probe_${{ matrix.shard }}.txt || true
+      env:
+        SCHEMES: ${{ github.event.inputs.schemes }}
+    - name: Upload
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: probe-${{ matrix.shard }}
+        path: hits_probe_${{ matrix.shard }}.txt
+        retention-days: 30
